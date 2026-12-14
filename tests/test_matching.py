@@ -37,7 +37,6 @@ class TestScoreWindows:
         weights = np.ones(len(FEATURE_DIMS))
         cost, means, win = score_windows(v, 8, seg_vec, weights, None, 0.5, 0.0, {}, 0.0)
         assert cost.ndim == 1
-        # one cost per valid window position: n - win + 1 = 32 - 8 + 1
         assert cost.size == 25
         assert means.shape == (25, len(FEATURE_DIMS))
 
@@ -58,8 +57,6 @@ class TestScoreWindows:
         seg_vec = np.random.default_rng(2).random(len(FEATURE_DIMS))
         weights = np.zeros(len(FEATURE_DIMS))
         cost, means, win = score_windows(v, 4, seg_vec, weights, None, 0.0, 0.0, {}, 0.0)
-        # with zero weights the feature term contributes nothing; one cost per
-        # valid window position: n - win + 1 = 16 - 4 + 1
         assert cost.shape == (13,)
 
 

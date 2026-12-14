@@ -14,7 +14,6 @@ class Config:
     """Every tuning knob consumed by the audio analysis, clip matching and
     render stages. Defaults mirror :func:`avsync.cli.build_parser`."""
 
-    # Audio analysis / segmentation
     min_seg: float = 0.20
     hop: int = 256
     n_fft: int = 1024
@@ -40,7 +39,6 @@ class Config:
     quiet_hold: float = 0.0
     beat_refine_ms: float = 60.0
 
-    # Clip matching
     clip_strategy: str = "timeline"
     curve_method: str = "novelty"
     vt_step: float = 0.0625
@@ -58,10 +56,8 @@ class Config:
     pool_frac: float = 0.5
     impact_weight: float = 0.25
 
-    # Video analysis
     motion_method: str = "diff"
 
-    # Render
     cut_lead: int = 1
     fps: int = 60
     width: int = 1280
@@ -76,7 +72,6 @@ class Config:
     trail_mode: str = "screen"
     render_chunk_size: int = 32
 
-    # Paths recorded in the manifest
     videos_dir: str = "videos"
 
     @classmethod

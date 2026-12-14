@@ -12,7 +12,6 @@ import sys
 import numpy as np
 import pytest
 
-# Make the repository root importable (avsync lives one level up from tests/).
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
@@ -53,7 +52,6 @@ def click_track(sr):
         if tone_hz:
             y += 0.15 * np.sin(2 * np.pi * tone_hz * t)
         y = np.clip(y, -1.0, 1.0)
-        # Write as 16-bit PCM for maximum reader compatibility.
         pcm = (y * 32767.0).astype(np.int16)
         _write_wav(path, pcm, sr)
         return str(path)

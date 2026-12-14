@@ -10,7 +10,6 @@ class TestMergeMinSeg:
     def test_merges_short_segments_forward(self):
         segs = [(0.0, 0.1), (0.1, 0.2), (0.2, 1.0)]
         out = _merge_min_seg(segs, 0.2, 1.0)
-        # first two merge into (0.0, 0.2); third is long enough on its own
         assert out == [(0.0, 0.2), (0.2, 1.0)]
 
     def test_keeps_long_segments(self):
@@ -32,7 +31,6 @@ class TestMergeMinSeg:
     def test_trailing_short_segment_absorbed(self):
         segs = [(0.0, 0.8), (0.8, 0.9)]
         out = _merge_min_seg(segs, 0.2, 1.0)
-        # trailing 0.1 s segment folds into the previous one
         assert len(out) == 1
         assert out[0] == (0.0, 0.9)
 
@@ -49,7 +47,6 @@ class TestSnapSegments:
         segs = [(0.0, 0.49), (0.49, 1.0)]
         beats = np.array([0.0, 0.5, 1.0])
         out = _snap_segments(segs, beats, tol_s=0.05, duration=1.0)
-        # interior boundary 0.49 should snap to 0.5
         boundaries = [s for s, _ in out] + [out[-1][1]]
         assert any(abs(b - 0.5) < 1e-9 for b in boundaries)
 
@@ -57,7 +54,6 @@ class TestSnapSegments:
         segs = [(0.0, 0.3), (0.3, 1.0)]
         beats = np.array([0.0, 0.5, 1.0])
         out = _snap_segments(segs, beats, tol_s=0.01, duration=1.0)
-        # 0.3 is far from any beat; must stay put
         assert any(abs(s - 0.3) < 1e-9 for s, _ in out)
 
     def test_no_beats_passthrough(self):
@@ -94,14 +90,12 @@ class TestChooseSegmentsGrid:
             y_len=y.size, sr=sr, bpm=120.0, subdiv=2, min_seg=0.2
         ))
         assert duration == pytest.approx(4.0, abs=1e-6)
-        # every cut lands on the 0.25 s grid (subdiv=2 at 120 BPM)
         for s, e in segs:
             assert s >= 0.0
             assert e <= duration + 1e-6
             assert e > s
         starts = [s for s, _ in segs]
         assert starts[0] == pytest.approx(0.0, abs=1e-6)
-        # grid spacing should be ~0.25 s where not merged
         diffs = np.diff(starts)
         assert np.all(diffs >= 0.25 - 1e-6)
 
@@ -123,7 +117,7 @@ class TestChooseSegmentsBeatsModes:
         sr = 22050
         dur = 6.0
         y = np.zeros(int(sr * dur))
-        for bt in np.arange(0.0, dur, 0.5):  # 120 BPM
+        for bt in np.arange(0.0, dur, 0.5):
             idx = int(bt * sr)
             n = int(0.03 * sr)
             y[idx:idx + n] += np.exp(-np.arange(n) / (0.008 * sr))
@@ -143,7 +137,6 @@ class TestChooseSegmentsBeatsModes:
         segs, duration = choose_segments(**self._base(y, sr))
         assert duration == pytest.approx(len(y) / sr, abs=1e-6)
         assert len(segs) >= 1
-        # contiguous, ordered, in range
         assert segs[0][0] == pytest.approx(0.0, abs=1e-6)
         assert segs[-1][1] <= duration + 1e-6
         for (s0, e0), (s1, e1) in zip(segs, segs[1:]):
@@ -161,7 +154,5 @@ class TestChooseSegmentsBeatsModes:
     def test_min_seg_enforced(self, click_audio):
         y, sr = click_audio
         segs, _ = choose_segments(**self._base(y, sr, min_seg=0.3))
-        # after merging, no segment should be shorter than min_seg unless it is
-        # the only one covering the tail
         short = [(s, e) for s, e in segs if (e - s) < 0.3 - 1e-6]
         assert len(short) <= 1

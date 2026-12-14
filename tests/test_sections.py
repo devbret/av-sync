@@ -64,7 +64,6 @@ class TestSnapToSegmentStarts:
         times = [0.0, 1.05, 2.4, 2.6]
         out = _snap_to_segment_starts(times, segs)
         assert out[0] == 0.0
-        # 1.05 snaps to nearest start (1.0); 2.4/2.6 snap to 2.0 -> deduped
         assert 1.0 in out
         assert out == sorted(out)
 
@@ -80,7 +79,6 @@ class TestMergeQuietSegments:
         section_times = [0.0]
         out = _merge_quiet_segments(segs, rms, hop_times, hold_len=1.0,
                                      section_times=section_times)
-        # the two quiet middle segments should merge into one
         assert len(out) <= len(segs)
         assert all(e > s for s, e in out)
 
@@ -106,7 +104,6 @@ class TestSectionIndexForSegments:
         idx = _section_index_for_segments(segs, section_times)
         assert len(idx) == len(segs)
         assert idx[0] == 0
-        # segments at/after 2.0 belong to section 1
         assert idx[-1] >= idx[0]
         assert all(isinstance(i, int) for i in idx)
 

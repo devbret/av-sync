@@ -17,7 +17,6 @@ from avsync.render import (
 )
 
 
-# ---------------------------------------------------------------- _ff_escape
 
 class TestFfEscape:
     def test_escapes_colon(self):
@@ -27,8 +26,6 @@ class TestFfEscape:
         assert _ff_escape("it's") == "it\\'s"
 
     def test_escapes_backslash(self):
-        # a single backslash in the input becomes two; with a preceding colon
-        # the result is backslash, escaped-colon, doubled-backslash
         assert _ff_escape("a\\b") == "a\\\\b"
         assert _ff_escape("a:\\b") == "a\\:\\\\b"
 
@@ -36,7 +33,6 @@ class TestFfEscape:
         assert _ff_escape("") == ""
 
 
-# ------------------------------------------------- compute_react_envelopes
 
 class TestReactEnvelopes:
     def test_disabled_returns_none(self):
@@ -66,15 +62,11 @@ class TestReactEnvelopes:
         sat, _ = compute_react_envelopes(
             {}, beats, strengths, 120.0, 4.0, 30, 0, 0.2, 0.0
         )
-        # before the first beat there is nothing to pulse from
         assert sat[0] == pytest.approx(1.0)
-        # at/after each beat saturation rises above 1
         beat_frames = [int(round(b * 30)) for b in beats]
         for bf in beat_frames:
             assert sat[bf] > 1.0
-        # decay: value some ms after a beat is lower than right at the beat
         assert sat[beat_frames[0] + 5] < sat[beat_frames[0]]
-        # envelope stays bounded by 1 + pulse_strength * max(amp factors)
         assert sat.max() <= 1.0 + 0.2 * 1.0 + 1e-9
 
     def test_beat_strength_scales_pulse(self):
@@ -87,7 +79,6 @@ class TestReactEnvelopes:
         beats = np.array([0.5, 1.5])
         sat, _ = compute_react_envelopes({}, beats, np.array([1.0]), 120.0, 4.0, 30, 0, 0.2, 0.0)
         assert sat is not None
-        # should not raise and should produce a pulse
         assert sat.max() > 1.0
 
     def test_react_brightness_non_negative_and_bounded(self):
@@ -105,13 +96,11 @@ class TestReactEnvelopes:
         beats = np.array([0.5])
         sat0, _ = compute_react_envelopes({}, beats, np.array([]), 120.0, 4.0, 30, 0, 0.2, 0.0)
         sat_l, _ = compute_react_envelopes({}, beats, np.array([]), 120.0, 4.0, 30, 3, 0.2, 0.0)
-        # with a positive cut lead the pulse fires one frame earlier in video time
         first0 = int(np.argmax(sat0 > 1.0 + 1e-12))
         firstl = int(np.argmax(sat_l > 1.0 + 1e-12))
         assert firstl <= first0
 
 
-# --------------------------------------------------- write_react_commands
 
 class TestWriteReactCommands:
     def test_noop_when_disabled(self, tmp_path):
@@ -132,9 +121,7 @@ class TestWriteReactCommands:
         assert len(full_lines) == 100
         assert len(chunk_lines) == 10
 
-        # chunk line j must equal full line 40+j in envelope values
         def parse(line):
-            # "0.016667 [enter] eq@react saturation 1.0000, eq@react brightness 0.0000;"
             sat_v = float(line.split("saturation ")[1].split(",")[0])
             br_v = float(line.split("brightness ")[1].split(";")[0])
             return sat_v, br_v
@@ -148,7 +135,6 @@ class TestWriteReactCommands:
         p = tmp_path / "react.txt"
         write_react_commands(sat, bright, 10, str(p), frame_offset=10, count=5)
         lines = p.read_text().strip().split("\n")
-        # first line: max(0, (0-0.5)/10) = 0 ; second: 0.5/10
         assert lines[0].startswith("0.000000 ")
         assert lines[1].startswith("0.050000 ")
 
@@ -162,7 +148,6 @@ class TestWriteReactCommands:
         assert "saturation 1.0000" in lines[-1]
 
 
-# ------------------------------------------------------ compute_seg_frames
 
 class TestComputeSegFrames:
     def test_total_matches_duration(self):
@@ -170,14 +155,12 @@ class TestComputeSegFrames:
         frames = compute_seg_frames(segs, fps=10, cut_lead_frames=0)
         assert len(frames) == 3
         assert all(f >= 1 for f in frames)
-        # cumulative frame counts track duration*fps within one frame
         assert abs(sum(frames) - 1.75 * 10) <= 1
 
     def test_cut_lead_shifts_cuts_earlier(self):
         segs = [{"duration": 1.0}] * 4
         f0 = compute_seg_frames(segs, fps=10, cut_lead_frames=0)
         f1 = compute_seg_frames(segs, fps=10, cut_lead_frames=2)
-        # each frame count is clamped to >= 1; with a big lead every seg is 1 frame
         assert sum(f1) <= sum(f0)
 
     def test_negative_cut_lead_clamped(self):
@@ -189,7 +172,6 @@ class TestComputeSegFrames:
         assert compute_seg_frames([], fps=30) == []
 
 
-# --------------------------------------------------- build_segment_chain
 
 class TestBuildSegmentChain:
     def _chain(self, **kw):
@@ -233,9 +215,7 @@ class TestBuildSegmentChain:
         assert "tmix=frames=4" in joined
         assert "blend=all_mode=screen" in joined
         assert "format=gbrp" in joined
-        # final chain emits the requested out label
         assert chains[-1].endswith("[v0]")
-        # tmix weights follow decay^k
         assert "1.000000 0.500000 0.250000 0.125000" in joined
 
     def test_frames_clamped_to_one(self):
@@ -243,7 +223,6 @@ class TestBuildSegmentChain:
         assert "trim=end_frame=1" in chains[0]
 
 
-# ------------------------------------------------ build_chunk_filtergraph
 
 class TestBuildChunkFiltergraph:
     def _segs(self, n, durations=None):
@@ -263,7 +242,6 @@ class TestBuildChunkFiltergraph:
                                     react_cmds_path="/tmp/react file:x.txt")
         assert "sendcmd=f=" in g
         assert "eq@react=eval=frame" in g
-        # colon in the path must be escaped for the filtergraph parser
         assert "\\:" in g
 
     def test_input_labels_are_chunk_local(self):
@@ -294,7 +272,6 @@ class TestBuildChunkFiltergraph:
         assert "concat=n=1:v=1:a=0" in g
 
 
-# -------------------------------------------------------- render_video
 
 class TestRenderVideoValidation:
     def test_empty_segments_raises(self):
@@ -307,7 +284,6 @@ class TestRenderVideoValidation:
                          28, "ultrafast", "o.mp4")
 
 
-# ------------------------------------------- build_reactive_commands (compat)
 
 class TestBuildReactiveCommandsCompat:
     def test_returns_false_when_disabled(self, tmp_path):

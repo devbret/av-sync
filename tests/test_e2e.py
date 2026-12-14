@@ -59,11 +59,9 @@ class TestEndToEnd:
         codec_types = {s["codec_type"] for s in info.get("streams", [])}
         assert "video" in codec_types
         assert "audio" in codec_types
-        # output should be close to the 4 s source length
         fmt_dur = float(info["format"]["duration"])
         assert 3.0 <= fmt_dur <= 5.5
 
-        # manifest written alongside the output
         manifest = out_mp4.with_suffix(".json")
         assert manifest.exists()
         meta = json.loads(manifest.read_text())
@@ -84,7 +82,6 @@ class TestEndToEnd:
             out = tmp_path / f"out_{chunk}.mp4"
             main(common + ["--out", str(out), "--render-chunk-size", str(chunk)])
             durs.append(float(_ffprobe(out)["format"]["duration"]))
-        # all chunk configurations produce the same duration
         assert max(durs) - min(durs) < 0.2
 
     def test_no_audio_input_raises(self, tmp_path, capsys):
