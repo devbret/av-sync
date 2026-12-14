@@ -1,6 +1,11 @@
 __pycache__
 library/
 venv/
+.avsync_cache/
+.coverage
+*.egg-info/
+build/
+dist/
 videos/*.mp4
 output/*.mp4
 output/*.json

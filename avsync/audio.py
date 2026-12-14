@@ -14,16 +14,20 @@ def key_mode_from_chroma(chroma_vec: np.ndarray) -> Tuple[str, float]:
     minor_profile = np.array([6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17], dtype=float)
     c = chroma_vec / (np.sum(chroma_vec) + 1e-9)
 
-    rot_M = np.array([np.roll(major_profile, k) for k in range(12)])
-    rot_m = np.array([np.roll(minor_profile, k) for k in range(12)])
+    # Mean-center before comparing (Pearson-style). Raw dot products are biased
+    # by each template's mean level, which can favor the wrong mode.
+    c = c - c.mean()
+    rot_M = np.array([np.roll(major_profile - major_profile.mean(), k) for k in range(12)])
+    rot_m = np.array([np.roll(minor_profile - minor_profile.mean(), k) for k in range(12)])
     sM = float(np.max(rot_M @ c))
     sN = float(np.max(rot_m @ c))
 
-    total = sM + sN + 1e-9
+    # Confidence in [0, 1]: 0.5 when the modes are equally supported.
+    denom = abs(sM) + abs(sN) + 1e-9
     if sM >= sN:
-        return "major", sM / total
+        return "major", 0.5 * (1.0 + (sM - sN) / denom)
     else:
-        return "minor", sN / total
+        return "minor", 0.5 * (1.0 + (sN - sM) / denom)
 
 def analyze_audio_segments(
     audio_path: str,

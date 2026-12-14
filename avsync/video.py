@@ -1,4 +1,6 @@
 import math
+import os
+import hashlib
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import List, Dict, Tuple, Optional
@@ -133,26 +135,89 @@ def _timeline_worker(args: Tuple) -> Tuple[str, Dict]:
     path, step_s, max_samples, method = args
     return path, motion_timeline(path, step_s=step_s, max_samples=max_samples, method=method)
 
+def _cache_key(path: str, motion_method: str, vt_step: float, vt_max_samples: int) -> str:
+    """Content-independent identity for a cached timeline: the source file's
+    path, modification time and size, plus the analysis parameters that affect
+    the result. Any change to the source or the parameters misses the cache."""
+    st = os.stat(path)
+    h = hashlib.sha256()
+    h.update(os.path.abspath(path).encode("utf-8"))
+    h.update(f"\n{st.st_mtime_ns}:{st.st_size}".encode())
+    h.update(f"\n{motion_method}:{vt_step}:{vt_max_samples}".encode())
+    return h.hexdigest()[:32]
+
+def _load_cached_timeline(cache_path: str) -> Optional[Dict]:
+    try:
+        with np.load(cache_path) as z:
+            tl = {k: z[k] for k in z.files}
+        tl["dur"] = float(tl["dur"])
+        return tl
+    except Exception:
+        return None
+
+def _save_cached_timeline(cache_path: str, tl: Dict) -> None:
+    os.makedirs(os.path.dirname(cache_path), exist_ok=True)
+    tmp = f"{cache_path}.tmp{os.getpid()}"
+    try:
+        np.savez(tmp, dur=np.float64(float(tl["dur"])), times=tl["times"],
+                 **{k: tl[k] for k in TIMELINE_KEYS})
+        os.replace(tmp, cache_path)
+    except Exception:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+
 def score_all_videos(
     videos_dir: str,
     motion_method: str = "diff",
     vt_step: float = 0.25,
     vt_max_samples: int = 1200,
-    workers: Optional[int] = None
+    workers: Optional[int] = None,
+    cache_dir: Optional[str] = None
 ) -> List[Dict]:
     exts  = (".mp4", ".mov", ".mkv", ".webm")
     paths = sorted(str(p) for p in Path(videos_dir).glob("*") if p.suffix and p.suffix.lower() in exts)
     if not paths:
         raise RuntimeError("No video files found in videos_dir.")
 
+    results: Dict[str, Dict] = {}
+    missing: List[str] = []
+    for p in paths:
+        if cache_dir:
+            try:
+                cpath = os.path.join(cache_dir, _cache_key(p, motion_method, vt_step, vt_max_samples) + ".npz")
+                tl = _load_cached_timeline(cpath)
+            except OSError:
+                tl = None
+            if tl is not None and tl["times"].size:
+                results[p] = tl
+                continue
+        missing.append(p)
+
+    if cache_dir and results:
+        print(f"Video cache: {len(results)} hit(s), {len(missing)} to analyze.")
+
+    if missing:
+        tasks = [(p, vt_step, vt_max_samples, motion_method) for p in missing]
+        with ProcessPoolExecutor(max_workers=workers) as ex:
+            for path, tl in tqdm(ex.map(_timeline_worker, tasks), total=len(tasks),
+                                 desc=f"Analyzing video timelines ({motion_method})"):
+                results[path] = tl
+                if cache_dir and tl["times"].size:
+                    try:
+                        _save_cached_timeline(
+                            os.path.join(cache_dir, _cache_key(path, motion_method, vt_step, vt_max_samples) + ".npz"),
+                            tl)
+                    except OSError:
+                        pass
+
     videos: List[Dict] = []
-    tasks = [(p, vt_step, vt_max_samples, motion_method) for p in paths]
-    with ProcessPoolExecutor(max_workers=workers) as ex:
-        for path, tl in tqdm(ex.map(_timeline_worker, tasks), total=len(tasks),
-                             desc=f"Analyzing video timelines ({motion_method})"):
-            n    = int(tl["times"].size)
-            step = float(tl["times"][1] - tl["times"][0]) if n > 1 else float(vt_step)
-            ms   = float(np.mean(tl["scores"])) if n else 0.0
-            videos.append({"path": path, "dur": float(tl["dur"]), "step": step,
-                           "timeline": tl, "motion_score": ms})
+    for p in paths:
+        tl = results[p]
+        n    = int(tl["times"].size)
+        step = float(tl["times"][1] - tl["times"][0]) if n > 1 else float(vt_step)
+        ms   = float(np.mean(tl["scores"])) if n else 0.0
+        videos.append({"path": p, "dur": float(tl["dur"]), "step": step,
+                       "timeline": tl, "motion_score": ms})
     return videos
