@@ -32,7 +32,6 @@ class TestRadialBasis:
     def test_unit_vectors(self):
         rx, ry = _radial_basis((10, 10))
         mag = np.sqrt(rx * rx + ry * ry)
-        # away from the exact center the basis vectors are unit length
         assert np.all(mag[mag > 0] <= 1.0 + 1e-6)
 
     def test_cached(self):
@@ -105,14 +104,12 @@ class TestScoreAllVideos:
                                  workers=1, cache_dir=cache)
         assert any(p.endswith(".npz") for p in os.listdir(cache))
 
-        # second run: results served from cache, identical timelines
         second = score_all_videos(str(tmp_path), vt_step=0.1, vt_max_samples=50,
                                   workers=1, cache_dir=cache)
         assert len(second) == 1
         assert np.array_equal(second[0]["timeline"]["scores"], first[0]["timeline"]["scores"])
         assert second[0]["dur"] == first[0]["dur"]
 
-        # changing the analysis parameters must miss the cache
         third = score_all_videos(str(tmp_path), vt_step=0.2, vt_max_samples=50,
                                  workers=1, cache_dir=cache)
         assert len(third) == 1

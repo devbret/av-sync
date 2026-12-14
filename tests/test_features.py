@@ -35,7 +35,6 @@ class TestRank01:
     def test_ties_get_midpoint_rank(self):
         ref = np.sort(np.array([0.0, 1.0, 1.0, 1.0, 2.0]))
         out = _rank01(np.array([1.0]), ref)
-        # three tied values centered in the sorted array -> mid rank
         assert 0.0 <= out[0] <= 1.0
 
     def test_monotonic(self):
@@ -90,7 +89,6 @@ class TestCutFlags:
 
     def test_constant_diff_no_flags(self):
         flags = _cut_flags(np.ones(10))
-        # median==mad==... threshold should suppress constant signal
         assert flags.sum() == 0
 
 
@@ -104,11 +102,9 @@ class TestFeatureWeights:
         active = np.ones(len(FEATURE_DIMS), dtype=bool)
         w_low = feature_weights(0.0, active, "smart")
         w_high = feature_weights(1.0, active, "smart")
-        # motion dims keep their weight regardless of visual_weight
         for k in MOTION_DIMS:
             i = FEATURE_DIMS.index(k)
             assert w_low[i] == pytest.approx(w_high[i])
-        # visual dims scale with visual_weight
         i = FEATURE_DIMS.index("brightness")
         assert w_high[i] > w_low[i]
 
@@ -187,9 +183,9 @@ class TestInterpCurve:
         ts = np.array([0.0, 1.0])
         vs = np.array([0.0, 10.0])
         out = _interp_curve(ts, vs, np.array([-1.0, 0.5, 2.0]))
-        assert out[0] == pytest.approx(0.0)   # left clamp
+        assert out[0] == pytest.approx(0.0)
         assert out[1] == pytest.approx(5.0)
-        assert out[2] == pytest.approx(10.0)  # right clamp
+        assert out[2] == pytest.approx(10.0)
 
     def test_empty_inputs(self):
         out = _interp_curve(np.array([]), np.array([]), np.array([0.0, 1.0]))
