@@ -1,4 +1,5 @@
-import shutil, subprocess
+import shutil
+import subprocess
 from typing import List
 
 def run(cmd: List[str]) -> None:

@@ -1,13 +1,15 @@
 import argparse
+import sys
 from pathlib import Path
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
+from .config import Config
 from .ffmpeg import has_ffmpeg
 from .video import score_all_videos
 from .features import FEATURE_DIMS, build_library_features
 from .pipeline import find_audio_files, process_one
 
-def main():
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         description="Beat/onset-synced visual editor using ffmpeg (no MoviePy). "
                     "Run with no arguments to render every audio file in ./input "
@@ -117,6 +119,14 @@ def main():
     ap.add_argument("--preset", default="medium")
     ap.add_argument("--manifest", default=None)
 
+    ap.add_argument("--no-cache", action="store_true",
+                    help="Disable the video-analysis cache. By default, per-clip motion "
+                         "timelines are cached in --cache-dir and reused across runs "
+                         "(invalidated automatically when a source file changes).")
+    ap.add_argument("--cache-dir", default=None,
+                    help="Directory for the video-analysis cache (default: .avsync_cache "
+                         "in the current directory).")
+
     ap.add_argument("--pulse-strength", type=float, default=0.15,
                     help="Saturation pulse on each detected beat: one-frame attack, third-of-a-beat decay, "
                          "amplitude scaled by beat strength (0 disables; default: 0.15).")
@@ -128,8 +138,18 @@ def main():
     ap.add_argument("--trail-opacity",  type=float, default=0.35)
     ap.add_argument("--trail-mode",     choices=["screen", "lighten", "addition", "overlay"], default="screen")
 
-    args = ap.parse_args()
+    ap.add_argument("--render-chunk-size", "--render_chunk_size", dest="render_chunk_size",
+                    type=int, default=32,
+                    help="Source clips decoded per ffmpeg render pass. Chunking bounds peak RAM "
+                         "(each pass holds only this many clips open); lower = less memory, slightly "
+                         "more process overhead. 0 renders everything in a single pass. Default: 32.")
+    return ap
+
+def main(argv: Optional[List[str]] = None) -> None:
+    ap = build_parser()
+    args = ap.parse_args(argv)
     has_ffmpeg()
+    cfg = Config.from_args(args)
     if args.audio:
         audio_files = [args.audio]
     else:
@@ -155,12 +175,16 @@ def main():
 
     print("Analyzing candidate videos...")
     workers = args.workers if args.workers and args.workers > 0 else None
+    cache_dir = None
+    if not args.no_cache:
+        cache_dir = args.cache_dir if args.cache_dir else ".avsync_cache"
     videos = score_all_videos(
         args.videos_dir,
-        motion_method=args.motion_method,
-        vt_step=args.vt_step,
+        motion_method=cfg.motion_method,
+        vt_step=cfg.vt_step,
         vt_max_samples=args.vt_max_samples,
-        workers=workers
+        workers=workers,
+        cache_dir=cache_dir
     )
     library = build_library_features(videos)
     active  = [k for k, a in zip(FEATURE_DIMS, library["active"]) if a]
@@ -171,7 +195,7 @@ def main():
         label = f"[{i}/{len(jobs)}] " if len(jobs) > 1 else ""
         manifest_path = Path(args.manifest) if (args.manifest and single) else None
         try:
-            process_one(audio_path, out_path, args, library,
+            process_one(audio_path, out_path, cfg, library,
                         manifest_path=manifest_path, label=label)
         except Exception as e:
             if single:
@@ -184,3 +208,5 @@ def main():
     else:
         rendered = len(jobs) - failures
         print(f"All done. Rendered {rendered}/{len(jobs)} video(s) to '{args.out_dir}'.")
+        if failures:
+            sys.exit(1)

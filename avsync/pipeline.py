@@ -1,14 +1,15 @@
-import json, os, random, tempfile
+import json
+import random
 from pathlib import Path
 from typing import List, Dict, Optional
 
 import numpy as np
 
-from .ffmpeg import run
+from .config import Config
 from .audio import analyze_audio_segments
 from .features import classify_audio_segment, build_segment_profiles, build_audio_curve_for_segments
 from .matching import choose_clips_for_segments
-from .render import build_reactive_commands, build_ffmpeg_graph
+from .render import render_video
 
 AUDIO_EXTS = (".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".oga", ".opus", ".wma")
 
@@ -21,7 +22,7 @@ def find_audio_files(input_dir: str) -> List[str]:
 def process_one(
     audio_path: str,
     out_path: Path,
-    args,
+    cfg: Config,
     library: Dict,
     manifest_path: Optional[Path] = None,
     label: str = ""
@@ -35,30 +36,30 @@ def process_one(
     print(f"{label}Analyzing audio: {audio_path}")
     audio_info = analyze_audio_segments(
         audio_path,
-        min_seg=args.min_seg,
-        hop=args.hop,
-        n_fft=args.n_fft,
-        percussive_boost=args.percussive_boost,
-        segment_mode=args.segment_mode,
-        onset_delta=args.onset_delta,
-        onset_pre_max=args.onset_pre_max,
-        onset_post_max=args.onset_post_max,
-        onset_pre_avg=args.onset_pre_avg,
-        onset_post_avg=args.onset_post_avg,
-        onset_backtrack=args.onset_backtrack,
-        bpm=args.bpm,
-        subdiv=args.subdiv,
-        compute_f0=args.f0,
-        start_bpm=args.start_bpm,
-        tempo_min=args.tempo_min,
-        tempo_max=args.tempo_max,
-        beat_tracker=args.beat_tracker,
-        snap=args.snap,
-        snap_tol_beats=args.snap_tol_beats,
-        beats_per_bar=args.beats_per_bar,
-        sections=args.sections,
-        quiet_hold_beats=args.quiet_hold,
-        beat_refine_s=max(0.0, args.beat_refine_ms) / 1000.0
+        min_seg=cfg.min_seg,
+        hop=cfg.hop,
+        n_fft=cfg.n_fft,
+        percussive_boost=cfg.percussive_boost,
+        segment_mode=cfg.segment_mode,
+        onset_delta=cfg.onset_delta,
+        onset_pre_max=cfg.onset_pre_max,
+        onset_post_max=cfg.onset_post_max,
+        onset_pre_avg=cfg.onset_pre_avg,
+        onset_post_avg=cfg.onset_post_avg,
+        onset_backtrack=cfg.onset_backtrack,
+        bpm=cfg.bpm,
+        subdiv=cfg.subdiv,
+        compute_f0=cfg.f0,
+        start_bpm=cfg.start_bpm,
+        tempo_min=cfg.tempo_min,
+        tempo_max=cfg.tempo_max,
+        beat_tracker=cfg.beat_tracker,
+        snap=cfg.snap,
+        snap_tol_beats=cfg.snap_tol_beats,
+        beats_per_bar=cfg.beats_per_bar,
+        sections=cfg.sections,
+        quiet_hold_beats=cfg.quiet_hold,
+        beat_refine_s=max(0.0, cfg.beat_refine_ms) / 1000.0
     )
 
     segments = audio_info["segments"]
@@ -83,35 +84,35 @@ def process_one(
     for s in segments:
         s["bucket"] = classify_audio_segment(s["features"], rms_q, onset_q)
 
-    print(f"{label}Building audio segment curves ({args.curve_method})...")
+    print(f"{label}Building audio segment curves ({cfg.curve_method})...")
     audio_seg_curves = None
-    if args.clip_strategy == "timeline":
+    if cfg.clip_strategy == "timeline":
         audio_seg_curves = build_audio_curve_for_segments(
             curves=audio_info["curves"],
             segments=segments,
-            vt_step=args.vt_step,
-            curve_method=args.curve_method
+            vt_step=cfg.vt_step,
+            curve_method=cfg.curve_method
         )
 
-    print(f"{label}Matching clip windows (beam width {args.beam_width})...")
+    print(f"{label}Matching clip windows (beam width {cfg.beam_width})...")
     chosen = choose_clips_for_segments(
         segments=segments,
         library=library,
         audio_seg_curves=audio_seg_curves,
-        clip_strategy=args.clip_strategy,
-        no_reuse=args.no_reuse,
-        jitter=args.clip_jitter,
-        diversity_cooldown=args.diversity_cooldown,
-        pairing=args.pairing,
-        curve_weight=args.curve_weight,
-        align_weight=args.align_weight,
-        min_source_gap=args.min_source_gap,
-        clip_topk=args.clip_topk,
-        reuse_penalty=args.reuse_penalty,
-        beam_width=args.beam_width,
-        visual_weight=args.visual_weight,
-        pool_frac=args.pool_frac,
-        impact_weight=args.impact_weight
+        clip_strategy=cfg.clip_strategy,
+        no_reuse=cfg.no_reuse,
+        jitter=cfg.clip_jitter,
+        diversity_cooldown=cfg.diversity_cooldown,
+        pairing=cfg.pairing,
+        curve_weight=cfg.curve_weight,
+        align_weight=cfg.align_weight,
+        min_source_gap=cfg.min_source_gap,
+        clip_topk=cfg.clip_topk,
+        reuse_penalty=cfg.reuse_penalty,
+        beam_width=cfg.beam_width,
+        visual_weight=cfg.visual_weight,
+        pool_frac=cfg.pool_frac,
+        impact_weight=cfg.impact_weight
     )
     distinct = len({c["path"] for c in chosen})
     avg_cost = float(np.mean([c["match_cost"] for c in chosen])) if chosen else 0.0
@@ -119,8 +120,8 @@ def process_one(
 
     beat_times     = np.asarray(audio_info.get("beat_times", np.array([])), dtype=float)
     beat_strengths = np.asarray(audio_info.get("beat_strengths", np.array([])), dtype=float)
-    if args.segment_mode == "grid" and args.bpm and args.bpm > 0:
-        beat_times     = np.arange(0.0, float(audio_info["duration"]), 60.0 / float(args.bpm), dtype=float)
+    if cfg.segment_mode == "grid" and cfg.bpm and cfg.bpm > 0:
+        beat_times     = np.arange(0.0, float(audio_info["duration"]), 60.0 / float(cfg.bpm), dtype=float)
         beat_strengths = np.ones(beat_times.size, dtype=float)
     profiles    = build_segment_profiles(segments)
     zoom_depths = [0.01 + 0.01 * float(p.get("pace", 0.5)) for p in profiles]
@@ -130,38 +131,38 @@ def process_one(
         manifest_path = out_path.with_suffix(".json")
     meta = {
         "audio_path":     audio_path,
-        "videos_dir":     args.videos_dir,
+        "videos_dir":     cfg.videos_dir,
         "output_path":    str(out_path),
         "sr":             audio_info["sr"],
         "audio_duration": audio_info["duration"],
         "tempo_bpm":      audio_info.get("tempo", 0.0),
         "num_segments":   len(segments),
-        "segment_mode":   args.segment_mode,
-        "bpm":            args.bpm,
-        "subdiv":         args.subdiv,
-        "beat_tracker":   args.beat_tracker,
-        "snap":           args.snap,
-        "snap_tol_beats": args.snap_tol_beats,
-        "beats_per_bar":  args.beats_per_bar,
-        "align_weight":   args.align_weight,
-        "cut_lead":       args.cut_lead,
-        "min_source_gap": args.min_source_gap,
-        "clip_topk":      args.clip_topk,
-        "reuse_penalty":  args.reuse_penalty,
-        "beam_width":     args.beam_width,
-        "visual_weight":  args.visual_weight,
-        "pool_frac":      args.pool_frac,
-        "quiet_hold":     args.quiet_hold,
-        "fps":            args.fps,
-        "pulse_strength": args.pulse_strength,
-        "react_strength": args.react_strength,
-        "impact_weight":  args.impact_weight,
-        "beat_refine_ms": args.beat_refine_ms,
+        "segment_mode":   cfg.segment_mode,
+        "bpm":            cfg.bpm,
+        "subdiv":         cfg.subdiv,
+        "beat_tracker":   cfg.beat_tracker,
+        "snap":           cfg.snap,
+        "snap_tol_beats": cfg.snap_tol_beats,
+        "beats_per_bar":  cfg.beats_per_bar,
+        "align_weight":   cfg.align_weight,
+        "cut_lead":       cfg.cut_lead,
+        "min_source_gap": cfg.min_source_gap,
+        "clip_topk":      cfg.clip_topk,
+        "reuse_penalty":  cfg.reuse_penalty,
+        "beam_width":     cfg.beam_width,
+        "visual_weight":  cfg.visual_weight,
+        "pool_frac":      cfg.pool_frac,
+        "quiet_hold":     cfg.quiet_hold,
+        "fps":            cfg.fps,
+        "pulse_strength": cfg.pulse_strength,
+        "react_strength": cfg.react_strength,
+        "impact_weight":  cfg.impact_weight,
+        "beat_refine_ms": cfg.beat_refine_ms,
         "beat_times":     [round(float(b), 4) for b in beat_times],
-        "clip_strategy":  args.clip_strategy,
-        "motion_method":  args.motion_method,
-        "curve_method":   args.curve_method,
-        "curve_weight":   args.curve_weight,
+        "clip_strategy":  cfg.clip_strategy,
+        "motion_method":  cfg.motion_method,
+        "curve_method":   cfg.curve_method,
+        "curve_weight":   cfg.curve_weight,
         "sections":       sections,
         "placements": [
             {
@@ -187,40 +188,31 @@ def process_one(
         json.dump(meta, f, indent=2)
     print(f"{label}Wrote manifest: {manifest_path}")
 
-    react_fd, react_path = tempfile.mkstemp(prefix="avsync_react_", suffix=".txt")
-    os.close(react_fd)
-    try:
-        has_react = build_reactive_commands(
-            audio_info["curves"], beat_times, beat_strengths, float(audio_info.get("tempo", 0.0)),
-            float(audio_info["duration"]), args.fps, args.cut_lead,
-            args.pulse_strength, args.react_strength, react_path
-        )
-        print(f"{label}Building ffmpeg graph...")
-        cmd = build_ffmpeg_graph(
-            audio_path=audio_path,
-            segments=segments,
-            chosen=chosen,
-            fps=args.fps,
-            width=args.width,
-            height=args.height,
-            crf=args.crf,
-            preset=args.preset,
-            out_path=str(out_path),
-            zoom_depths=zoom_depths,
-            zoom_in=zoom_in,
-            react_cmds=react_path if has_react else None,
-            trail_frames=args.trail_frames,
-            trail_decay=args.trail_decay,
-            trail_opacity=args.trail_opacity,
-            trail_mode=args.trail_mode,
-            cut_lead_frames=args.cut_lead
-        )
-
-        print(f"{label}Rendering with ffmpeg...")
-        run(cmd)
-    finally:
-        try:
-            os.remove(react_path)
-        except OSError:
-            pass
+    print(f"{label}Rendering with ffmpeg...")
+    render_video(
+        audio_path=audio_path,
+        segments=segments,
+        chosen=chosen,
+        fps=cfg.fps,
+        width=cfg.width,
+        height=cfg.height,
+        crf=cfg.crf,
+        preset=cfg.preset,
+        out_path=str(out_path),
+        zoom_depths=zoom_depths,
+        zoom_in=zoom_in,
+        pulse_strength=cfg.pulse_strength,
+        react_strength=cfg.react_strength,
+        beat_times=beat_times,
+        beat_strengths=beat_strengths,
+        curves=audio_info["curves"],
+        tempo=float(audio_info.get("tempo", 0.0)),
+        duration=float(audio_info["duration"]),
+        cut_lead_frames=cfg.cut_lead,
+        trail_frames=cfg.trail_frames,
+        trail_decay=cfg.trail_decay,
+        trail_opacity=cfg.trail_opacity,
+        trail_mode=cfg.trail_mode,
+        chunk_size=cfg.render_chunk_size,
+    )
     print(f"{label}Done -> {out_path}")

@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "av-sync"
+version = "0.1.0"
+description = "Beat-synced music video builder: turns an audio track and a folder of video clips into a synchronized video."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+dependencies = [
+    "librosa==0.11.0",
+    "numpy==2.2.6",
+    "scipy==1.16.2",
+    "opencv-python==4.12.0.88",
+    "tqdm==4.67.1",
+    "pyloudnorm==0.2.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-cov>=4.1",
+    "ruff>=0.4",
+]
+
+[project.scripts]
+av-sync = "avsync.cli:main"
+
+[tool.setuptools]
+packages = ["avsync"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W"]
+# E501: line length is enforced by the formatter, not the linter.
+# E702/E731: the codebase intentionally uses compact semicolon-joined
+# assignments and lambda helpers in places.
+ignore = ["E501", "E702", "E731"]
